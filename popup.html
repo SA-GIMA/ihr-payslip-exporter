@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <h1>工资单导出助手</h1>
+      </div>
+      <button id="themeToggle" class="icon-btn" title="切换深色 / 浅色模式">◐</button>
+    </header>
+
+    <div id="statusBar" class="status hidden"></div>
+
+    <section id="previewCard" class="card stack hidden">
+      <div class="card-head">
+        <div class="meta">
+          <div class="meta-row"><span class="k">发薪期间</span><span class="v accent" id="pvPeriod">—</span></div>
+          <div class="meta-row"><span class="k">发薪类别</span><span class="v" id="pvCategory">—</span></div>
+          <div class="meta-row wide"><span class="k">发薪单位</span><span class="v" id="pvUnit">—</span></div>
+        </div>
+        <div class="check-badge" id="pvCheck" title="校验各区块小计与合计是否一致">…</div>
+      </div>
+      <div id="pvSections" class="sections"></div>
+    </section>
+
+    <section id="emptyCard" class="card empty">
+      <p>打开 iHR 系统的「我的工资单 → 工资详情」页面，然后点击下方按钮读取当月工资明细。</p>
+    </section>
+
+    <div class="actions">
+      <button id="readBtn" class="btn primary">
+        <span class="btn-glow"></span>读取当前页工资单
+      </button>
+      <button id="exportBtn" class="btn ghost" disabled>整理并导出 Excel</button>
+    </div>
+
+    <footer class="foot">导出文件保存至「下载/工资单导出/」文件夹</footer>
+  </div>
+  <script src="lib/xlsx.full.min.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "工资单导出助手",
+  "version": "1.0.0",
+  "description": "在 iHR 人力资源管理系统的\"工资详情\"页一键整理并导出当月工资单为 Excel。",
+  "permissions": ["activeTab", "scripting", "downloads", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "工资单导出助手"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
