@@ -78,6 +78,7 @@ $('readBtn').addEventListener('click', function () {
             $('previewCard').classList.add('hidden');
             $('emptyCard').classList.remove('hidden');
             $('exportBtn').disabled = true;
+            $('horizontalBtn').disabled = true;
             setStatus((resp && resp.message) || '读取失败。', 'err');
             return;
           }
@@ -130,7 +131,116 @@ function renderPreview(data) {
   });
 
   $('exportBtn').disabled = false;
+  $('horizontalBtn').disabled = false;
 }
+
+// ---------- 横版汇总导出 ----------
+// 固定列：每月一行，统一表头，本月没有的项目留空，便于跨月 / 跨年直接合并
+var HORIZONTAL_COLUMNS = [
+  '月份', '实发', '应发', '代扣代缴小计',
+  '基本工资', '职位工资', '津贴补贴', '职务津贴', '住房补贴', '异地工作补贴',
+  '职级奖金', '月度奖金', '季度奖金', '专项奖金', '通信费补贴', '节日补贴',
+  '专家补贴', '大单奖励', '防暑降温费', '采暖补贴', '1-4月奖金清算',
+  '上年奖金清算', '年终一次性',
+  '养老保险_个人', '失业保险_个人', '医疗保险_个人', '住房公积金_个人',
+  '住房公积金调整_个人', '企业年金_个人', '个人所得税'
+];
+
+// 归一化：去掉空格 / 全半角括号 / 各类连字符与下划线，用于标签模糊匹配
+function normalizeLabel(s) {
+  return String(s)
+    .replace(/[\s\u3000]/g, '')
+    .replace(/[（）()]/g, '')
+    .replace(/[-—–－_]/g, '');
+}
+
+function buildLookup(data) {
+  var map = {};
+  data.sections.forEach(function (sec) {
+    sec.items.forEach(function (it) {
+      var v = toNum(it.value);
+      var key = normalizeLabel(it.label);
+      if (typeof v !== 'number') return;
+      if (!(key in map)) map[key] = v;
+      // 标签可能带「（个人）」后缀，同时登记去掉后缀的别名（如「津贴补贴（个人）」→「津贴补贴」）
+      if (key.length > 2 && key.slice(-2) === '个人' && !(key.slice(0, -2) in map)) {
+        map[key.slice(0, -2)] = v;
+      }
+    });
+  });
+  return map;
+}
+
+// 三个区块合计：按区块标题归类（应发 / 代扣 / 实发）
+function sectionTotals(data) {
+  var t = { yingfa: null, dakou: null, shifa: null };
+  data.sections.forEach(function (sec) {
+    var title = normalizeLabel(sec.title);
+    var val = toNum(sec.total);
+    if (typeof val !== 'number') return;
+    if (title.indexOf('应发') !== -1 && t.yingfa === null) t.yingfa = val;
+    else if (title.indexOf('代扣') !== -1 && t.dakou === null) t.dakou = val;
+    else if (title.indexOf('实发') !== -1 && t.shifa === null) t.shifa = val;
+  });
+  return t;
+}
+
+function lookupWith(map, candidates) {
+  for (var i = 0; i < candidates.length; i++) {
+    var k = normalizeLabel(candidates[i]);
+    if (k in map) return map[k];
+  }
+  return '';
+}
+
+$('horizontalBtn').addEventListener('click', function () {
+  if (!currentData) return;
+  var data = currentData;
+  var period = data.period || '未知月份';
+  var lookup = buildLookup(data);
+  var totals = sectionTotals(data);
+
+  var row = { '月份': period };
+  row['实发'] = totals.shifa !== null ? totals.shifa : lookupWith(lookup, ['实发工资', '实发合计', '实发']);
+  row['应发'] = totals.yingfa !== null ? totals.yingfa : lookupWith(lookup, ['应发工资', '应发合计', '应发']);
+  row['代扣代缴小计'] = totals.dakou !== null ? totals.dakou : lookupWith(lookup, ['代扣代缴合计', '代扣合计']);
+
+  HORIZONTAL_COLUMNS.forEach(function (col) {
+    if (col in row) return;
+    var candidates = [col];
+    // 页面标签可能不带「_个人」后缀（如直接写「养老保险」），加一个候选
+    if (col.indexOf('_个人') !== -1) candidates.push(col.replace('_个人', ''));
+    row[col] = lookupWith(lookup, candidates);
+  });
+
+  var header = HORIZONTAL_COLUMNS.slice();
+  var line = HORIZONTAL_COLUMNS.map(function (c) { return row[c] === '' ? '' : row[c]; });
+
+  var wb = XLSX.utils.book_new();
+  var ws = XLSX.utils.aoa_to_sheet([header, line]);
+  ws['!cols'] = header.map(function (h) { return { wch: Math.max(10, h.length * 1.8 + 4) }; });
+  XLSX.utils.book_append_sheet(wb, ws, '工资汇总');
+
+  var wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  var blob = new Blob([wbout], { type: 'application/octet-stream' });
+  var url = URL.createObjectURL(blob);
+  chrome.downloads.download(
+    {
+      url: url,
+      filename: '工资单导出/工资单横版_' + period + '.xlsx',
+      conflictAction: 'uniquify',
+      saveAs: false
+    },
+    function (downloadId) {
+      URL.revokeObjectURL(url);
+      if (chrome.runtime.lastError) {
+        setStatus('下载失败：' + chrome.runtime.lastError.message, 'err');
+      } else {
+        setStatus('已导出横版汇总：工资单横版_' + period + '.xlsx（本月没有的项目列已留空）', 'ok');
+      }
+    }
+  );
+});
 
 // ---------- 导出 Excel ----------
 $('exportBtn').addEventListener('click', function () {
