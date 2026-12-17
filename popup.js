@@ -156,16 +156,24 @@ function normalizeLabel(s) {
 
 function buildLookup(data) {
   var map = {};
+  var reg = function (k, v) { if (k && !(k in map)) map[k] = v; };
   data.sections.forEach(function (sec) {
     sec.items.forEach(function (it) {
       var v = toNum(it.value);
-      var key = normalizeLabel(it.label);
       if (typeof v !== 'number') return;
-      if (!(key in map)) map[key] = v;
-      // 标签可能带「（个人）」后缀，同时登记去掉后缀的别名（如「津贴补贴（个人）」→「津贴补贴」）
-      if (key.length > 2 && key.slice(-2) === '个人' && !(key.slice(0, -2) in map)) {
-        map[key.slice(0, -2)] = v;
-      }
+      var key = normalizeLabel(it.label);
+      if (!key) return;
+      reg(key, v);
+      // 去掉「缴费 / 税前 / 扣减额」等填充词再登记别名：
+      // 如「企业年金个人缴费税前扣减额」→「企业年金个人」，「养老保险缴费_个人」→「养老保险个人」
+      var core = key.replace(/缴费|税前|扣减额/g, '');
+      if (core !== key) reg(core, v);
+      // 去掉「（个人）」后缀
+      if (core.length > 2 && core.slice(-2) === '个人') reg(core.slice(0, -2), v);
+      if (key.length > 2 && key.slice(-2) === '个人') reg(key.slice(0, -2), v);
+      // 「基本医疗保险」→「医疗保险」
+      var core2 = core.replace(/^基本/, '');
+      if (core2 !== core) reg(core2, v);
     });
   });
   return map;
@@ -216,6 +224,22 @@ $('horizontalBtn').addEventListener('click', function () {
   var header = HORIZONTAL_COLUMNS.slice();
   var line = HORIZONTAL_COLUMNS.map(function (c) { return row[c] === '' ? '' : row[c]; });
 
+  // 勾稽自检：各区块明细列加总与对应小计比对，差超过 0.02 元说明有漏配项
+  var warnings = [];
+  [['应发', '应发工资'], ['代扣代缴小计', '代扣代缴']].forEach(function (pair) {
+    var totalVal = row[pair[0]];
+    var startCol = pair[0] === '应发' ? '基本工资' : '养老保险_个人';
+    var endCol = pair[0] === '应发' ? '年终一次性' : '个人所得税';
+    var s = 0, i = HORIZONTAL_COLUMNS.indexOf(startCol), j = HORIZONTAL_COLUMNS.indexOf(endCol);
+    for (var k = i; k <= j; k++) {
+      var v = row[HORIZONTAL_COLUMNS[k]];
+      if (typeof v === 'number') s += v;
+    }
+    if (typeof totalVal === 'number' && Math.abs(s - totalVal) > 0.02) {
+      warnings.push(pair[1] + '明细合计 ' + s.toFixed(2) + ' 与小计 ' + totalVal.toFixed(2) + ' 相差 ' + (totalVal - s).toFixed(2) + '，可能存在漏配项');
+    }
+  });
+
   var wb = XLSX.utils.book_new();
   var ws = XLSX.utils.aoa_to_sheet([header, line]);
   ws['!cols'] = header.map(function (h) { return { wch: Math.max(10, h.length * 1.8 + 4) }; });
@@ -235,8 +259,10 @@ $('horizontalBtn').addEventListener('click', function () {
       URL.revokeObjectURL(url);
       if (chrome.runtime.lastError) {
         setStatus('下载失败：' + chrome.runtime.lastError.message, 'err');
+      } else if (warnings.length) {
+        setStatus('已导出横版汇总：工资单横版_' + period + '.xlsx。⚠ ' + warnings.join('；'), 'err');
       } else {
-        setStatus('已导出横版汇总：工资单横版_' + period + '.xlsx（本月没有的项目列已留空）', 'ok');
+        setStatus('已导出横版汇总：工资单横版_' + period + '.xlsx（明细与各区块小计勾稽一致）', 'ok');
       }
     }
   );
