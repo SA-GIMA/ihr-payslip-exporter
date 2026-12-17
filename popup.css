@@ -191,7 +191,18 @@ h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.5px; }
 }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
 
-.foot { text-align: center; font-size: 11px; color: var(--text-dim); padding-bottom: 4px; }
+.foot {
+  text-align: center; font-size: 11px; color: var(--text-dim); padding-bottom: 4px;
+  display: flex; flex-direction: column; gap: 4px; align-items: center;
+}
+.updater { display: flex; align-items: center; gap: 4px; }
+.link-btn {
+  background: none; border: none; padding: 0;
+  color: var(--accent); cursor: pointer; font-size: 11px;
+  font-family: inherit; text-decoration: underline; text-underline-offset: 2px;
+  transition: color 0.15s ease;
+}
+.link-btn:hover { color: var(--purple); }
 
 /* 滚动条 */
 .sections::-webkit-scrollbar { width: 6px; }

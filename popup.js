@@ -324,6 +324,77 @@ $('exportBtn').addEventListener('click', function () {
   );
 });
 
+// ---------- 检查更新 ----------
+// 浏览器安全限制：未打包扩展无法静默自更新。此处做「一键检查 + 自动下载更新包 + 三步引导」，
+// 唯一手工步骤：解压覆盖旧文件夹 → 扩展管理页点「重新加载」。
+var REPO = 'SA-GIMA/ihr-payslip-exporter';
+var curVersion = chrome.runtime.getManifest().version;
+$('curVersion').textContent = curVersion;
+
+function cmpVersion(a, b) {
+  var pa = String(a).split('.'), pb = String(b).split('.');
+  for (var i = 0; i < 3; i++) {
+    var x = parseInt(pa[i] || '0', 10), y = parseInt(pb[i] || '0', 10);
+    if (x !== y) return x > y ? 1 : -1;
+  }
+  return 0;
+}
+
+// 依次尝试多个版本源（国内 jsdelivr 较稳，raw 兜底），取仓库 main 分支 manifest 的版本号
+function fetchRemoteVersion(cb) {
+  var urls = [
+    'https://cdn.jsdelivr.net/gh/' + REPO + '@main/manifest.json',
+    'https://raw.githubusercontent.com/' + REPO + '/main/manifest.json'
+  ];
+  var idx = 0;
+  var tryNext = function () {
+    if (idx >= urls.length) { cb(null); return; }
+    fetch(urls[idx], { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.text() : Promise.reject(new Error(r.status)); })
+      .then(function (t) {
+        var v = JSON.parse(t).version;
+        if (!v) throw new Error('bad manifest');
+        cb(v);
+      })
+      .catch(function () { idx++; tryNext(); });
+  };
+  tryNext();
+}
+
+$('checkUpdateBtn').addEventListener('click', function () {
+  setStatus('正在检查更新…');
+  fetchRemoteVersion(function (remote) {
+    if (!remote) {
+      setStatus('检查失败：连不上 GitHub。可稍后重试，或直接到仓库页下载最新 ZIP。', 'err');
+      return;
+    }
+    var c = cmpVersion(remote, curVersion);
+    if (c === 0) { setStatus('已是最新版本 v' + curVersion + '。', 'ok'); return; }
+    if (c < 0) { setStatus('当前 v' + curVersion + ' 比仓库 v' + remote + ' 还新（本地开发版），无需更新。'); return; }
+    setStatus('发现新版本 v' + remote + '（当前 v' + curVersion + '），正在下载更新包…');
+    chrome.downloads.download(
+      {
+        url: 'https://github.com/' + REPO + '/archive/refs/heads/main.zip',
+        filename: '工资单导出/插件更新包_v' + remote + '.zip',
+        conflictAction: 'uniquify',
+        saveAs: false
+      },
+      function (downloadId) {
+        if (chrome.runtime.lastError) {
+          setStatus('下载更新包失败：' + chrome.runtime.lastError.message + '。可手动到仓库页 Code → Download ZIP。', 'err');
+          return;
+        }
+        setStatus(
+          '更新包 v' + remote + ' 已保存到「下载/工资单导出/」。完成更新请三步：' +
+          '① 解压 ZIP，用解压出的文件夹整体替换旧的插件文件夹；' +
+          '② 打开 edge://extensions；③ 点击本插件的「重新加载」。完成后可再点一次「检查更新」确认。',
+          'ok'
+        );
+      }
+    );
+  });
+});
+
 // 打开时提示当前页状态
 chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
   var tab = tabs && tabs[0];
