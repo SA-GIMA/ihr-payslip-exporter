@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "工资单导出助手",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "在 iHR 人力资源管理系统的\"工资详情\"页一键导出工资单：明细竖版 + 固定表头横版汇总，Edge/Chrome 通用。",
   "permissions": ["activeTab", "scripting", "downloads", "storage"],
   "host_permissions": ["<all_urls>"],

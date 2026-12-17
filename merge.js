@@ -217,6 +217,17 @@ function afterAllParsed(results) {
   var mr = mergeRows(okFiles);
   currentMerged = mr.merged;
 
+  // 存给图表页用（含合并前的多文件数据行）
+  try {
+    chrome.storage.local.set({
+      lastMerged: {
+        savedAt: Date.now(),
+        rows: mr.merged.map(function (r) { return { month: r.month, values: r.values }; })
+      }
+    });
+    $('showChartsBtn').disabled = false;
+  } catch (e) { /* storage 异常不影响合并功能 */ }
+
   var first = mr.merged[0].month, last = mr.merged[mr.merged.length - 1].month;
   $('monthSummary').textContent =
     first.slice(0, 4) + '-' + first.slice(4) + ' ~ ' + last.slice(0, 4) + '-' + last.slice(4) +
@@ -285,6 +296,10 @@ var dropZone = $('dropZone');
 });
 dropZone.addEventListener('drop', function (e) {
   processFiles(e.dataTransfer.files);
+});
+
+$('showChartsBtn').addEventListener('click', function () {
+  chrome.tabs.create({ url: chrome.runtime.getURL('charts.html') });
 });
 
 $('mergeBtn').addEventListener('click', function () {

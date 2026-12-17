@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="stylesheet" href="popup.css" />
+  <link rel="stylesheet" href="charts.css" />
+</head>
+<body class="charts-page">
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <h1 id="pageTitle">年度图表 · 工资单导出助手</h1>
+      </div>
+      <button id="themeToggle" class="icon-btn" title="切换深色 / 浅色模式">◐</button>
+    </header>
+
+    <div id="statusBar" class="status hidden"></div>
+
+    <!-- 空状态：引导载入数据 -->
+    <section class="card drop-zone" id="dropZone">
+      <p class="drop-hint">载入 <b>工资单年报_*.xlsx</b> 或多个 <b>工资单横版_*.xlsx</b> 生成图表，或</p>
+      <label class="btn ghost pick-label">
+        选择文件
+        <input type="file" id="fileInput" accept=".xlsx" multiple hidden />
+      </label>
+      <p class="drop-sub">也可以先在「合并年度报表」页合并，再点「查看年度图表」直达。全部在本机计算。</p>
+    </section>
+
+    <!-- KPI 总览 -->
+    <section class="card hidden" id="kpiCard">
+      <div class="report-head">
+        <div class="report-title" id="reportTitle">年度工资总览</div>
+        <div class="report-sub" id="reportSub">—</div>
+      </div>
+      <div class="kpi-grid" id="kpiGrid"></div>
+    </section>
+
+    <!-- 月度趋势 -->
+    <section class="card hidden" id="trendCard">
+      <div class="section-label">月度趋势：应发 vs 实发</div>
+      <div id="lineChart"></div>
+      <ul class="insights" id="trendInsights"></ul>
+    </section>
+
+    <!-- 收入构成 -->
+    <section class="card hidden" id="incomeCard">
+      <div class="section-label">全年收入构成</div>
+      <div class="split">
+        <div id="incomeDonut"></div>
+        <div id="incomeBars"></div>
+      </div>
+    </section>
+
+    <!-- 代扣构成 -->
+    <section class="card hidden" id="deductCard">
+      <div class="section-label">全年代扣构成</div>
+      <div class="split">
+        <div id="deductDonut"></div>
+        <div id="deductBars"></div>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <span>数据仅在本页内存中计算，不做任何上传</span>
+    </footer>
+  </div>
+  <script src="lib/xlsx.full.min.js"></script>
+  <script src="charts.js"></script>
+</body>
+</html>
