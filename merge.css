@@ -1,0 +1,43 @@
+/* 年度合并页 —— 在 popup.css 变量基础上做页面级布局 */
+body.merge-page {
+  width: auto;
+  min-height: 100vh;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 28px 20px 20px;
+}
+
+/* 拖拽区 */
+.drop-zone {
+  text-align: center;
+  padding: 34px 20px;
+  border-style: dashed;
+  border-width: 1.6px;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+}
+.drop-zone.dragging {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  transform: scale(1.01);
+}
+.drop-hint { color: var(--text-dim); font-size: 13px; margin-bottom: 14px; }
+.drop-hint b { color: var(--text); }
+.drop-sub { color: var(--text-dim); font-size: 11px; margin-top: 14px; opacity: 0.85; }
+.pick-label { display: inline-block; cursor: pointer; }
+
+/* 文件清单 */
+.file-list { display: flex; flex-direction: column; gap: 6px; }
+.file-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--row-bg);
+  border: 1px solid var(--glass-border);
+  font-size: 12px;
+}
+.file-row .name { color: var(--text); word-break: break-all; }
+.file-row .result { flex-shrink: 0; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.file-row.ok .result { color: var(--pass); }
+.file-row.bad .result { color: var(--fail); }
+
+#monthCard .meta { align-items: center; }

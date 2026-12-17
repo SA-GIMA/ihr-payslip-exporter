@@ -324,7 +324,12 @@ $('exportBtn').addEventListener('click', function () {
   );
 });
 
-// ---------- 检查更新 ----------
+// ---------- 年度合并（独立页签，避免弹窗被文件对话框关闭） ----------
+$('mergeBtn').addEventListener('click', function () {
+  chrome.tabs.create({ url: chrome.runtime.getURL('merge.html') });
+});
+
+// 检查更新
 // 浏览器安全限制：未打包扩展无法静默自更新。此处做「一键检查 + 自动下载更新包 + 三步引导」，
 // 唯一手工步骤：解压覆盖旧文件夹 → 扩展管理页点「重新加载」。
 var REPO = 'SA-GIMA/ihr-payslip-exporter';

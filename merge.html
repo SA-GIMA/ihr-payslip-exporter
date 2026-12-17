@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="stylesheet" href="popup.css" />
+  <link rel="stylesheet" href="merge.css" />
+</head>
+<body class="merge-page">
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <h1>年度合并 · 工资单导出助手</h1>
+      </div>
+      <button id="themeToggle" class="icon-btn" title="切换深色 / 浅色模式">◐</button>
+    </header>
+
+    <div id="statusBar" class="status hidden"></div>
+
+    <section class="card drop-zone" id="dropZone">
+      <p class="drop-hint">把要合并的 <b>工资单横版_*.xlsx</b> 拖到这里，或</p>
+      <label class="btn ghost pick-label">
+        选择文件（可多选）
+        <input type="file" id="fileInput" accept=".xlsx" multiple hidden />
+      </label>
+      <p class="drop-sub">只读取各文件中的「工资汇总」工作表，全部在本机完成，不上传任何数据</p>
+    </section>
+
+    <section class="card hidden" id="fileListCard">
+      <div class="card-head"><div class="meta"><span class="k">已载入文件</span></div></div>
+      <div id="fileList" class="file-list"></div>
+    </section>
+
+    <section class="card hidden" id="monthCard">
+      <div class="card-head">
+        <div class="meta"><span class="k">合并月份</span><span class="v accent" id="monthSummary">—</span></div>
+        <div class="check-badge pass" id="dupBadge">✓ 无重复</div>
+      </div>
+    </section>
+
+    <div class="actions">
+      <button id="mergeBtn" class="btn primary" disabled>
+        <span class="btn-glow"></span>生成年度报表
+      </button>
+    </div>
+
+    <footer class="foot">
+      <span>输出「工资单年报_年份.xlsx」：同一张 30 列固定表头，按月排序，末行自动合计</span>
+    </footer>
+  </div>
+  <script src="lib/xlsx.full.min.js"></script>
+  <script src="merge.js"></script>
+</body>
+</html>
