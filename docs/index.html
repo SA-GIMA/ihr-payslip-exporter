@@ -208,6 +208,19 @@
     .log .log-body b { color: var(--text); }
     .log.latest { border-color: rgba(126, 156, 224, 0.45); }
 
+    /* 声明卡片 */
+    .disclaimer-card { padding: 20px 26px; }
+    .disclaimer-list { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+    .disclaimer-list li {
+      font-size: 13px; color: var(--text-dim); line-height: 1.75;
+      padding-left: 18px; position: relative;
+    }
+    .disclaimer-list li::before {
+      content: "◆"; position: absolute; left: 0; top: 1px;
+      font-size: 9px; color: var(--accent);
+    }
+    .disclaimer-list li b { color: var(--text); }
+
     /* 页脚 */
     footer { margin: 52px 0 34px; text-align: center; color: var(--text-dim); font-size: 12.5px; display: flex; flex-direction: column; gap: 6px; }
 
@@ -233,6 +246,7 @@
       <div class="badge-row">
         <span class="badge">v<span id="ver">2.3.0</span></span>
         <span class="badge">Edge / Chrome</span>
+        <span class="badge">MIT 开源</span>
         <span class="badge">全程本地运行</span>
         <span class="badge plain">Manifest V3</span>
       </div>
@@ -324,9 +338,22 @@
       </div>
     </section>
 
+    <section id="disclaimer">
+      <div class="sec-title">使用范围与声明</div>
+      <div class="sec-sub">写在前面的话 —— 这个工具为什么存在、能干什么、不能干什么。</div>
+      <div class="card disclaimer-card">
+        <ul class="disclaimer-list">
+          <li>公司工资单位于内网系统，通常<b>只能查看、不能自行导出</b>。本工具仅为方便<b>导出本人自己的工资单</b>、做个人记录与学习交流而写，开源亦出于同样目的。</li>
+          <li>本工具与所在公司及 iHR 系统的开发方<b>无任何关联</b>，非官方工具；能否使用请自行确认并遵守所在单位的信息安全与数据管理规定。</li>
+          <li>插件只读取<b>当前登录人页面</b>上已显示的工资单内容，不联网上传，数据不出本机。请勿用于获取他人工资信息，请勿将导出数据用于工资单用途之外的传播。</li>
+          <li>因使用本工具产生的任何问题由使用者自行承担；如单位政策不允许，请立即停用并删除相关数据。</li>
+        </ul>
+      </div>
+    </section>
+
     <footer>
       <span>数据只在你的浏览器里，不出本机。</span>
-      <span><a href="https://github.com/SA-GIMA/ihr-payslip-exporter" target="_blank" rel="noopener">github.com/SA-GIMA/ihr-payslip-exporter</a></span>
+      <span><a href="https://github.com/SA-GIMA/ihr-payslip-exporter" target="_blank" rel="noopener">github.com/SA-GIMA/ihr-payslip-exporter</a> · <a href="https://github.com/SA-GIMA/ihr-payslip-exporter/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> · 仅供个人使用与学习交流</span>
     </footer>
   </div>
   <script>
