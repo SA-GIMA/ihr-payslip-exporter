@@ -84,7 +84,13 @@ $('readBtn').addEventListener('click', function () {
           }
           currentData = resp;
           renderPreview(resp);
-          setStatus('读取成功，可点击下方按钮导出。', 'ok');
+          if (resp.warnings && resp.warnings.length) {
+            // 改版容错：部分区块异常时优先显示异常信息，同时照常灰显已导月份按钮
+            setStatus('读取成功，但有异常：' + resp.warnings.join('；'), 'warn');
+            applyLedgerHint(resp.period, false);
+          } else {
+            applyLedgerHint(resp.period, true);
+          }
         });
       }
     );
@@ -134,6 +140,101 @@ function renderPreview(data) {
   $('horizontalBtn').disabled = false;
 }
 
+// ---------- 导出台账（chrome.storage 记录已导月份，防重复导出） ----------
+var LEDGER_KEY = 'exportLedger';
+
+function getLedger(cb) {
+  chrome.storage.local.get([LEDGER_KEY], function (res) { cb(res[LEDGER_KEY] || {}); });
+}
+
+function setLedger(l, cb) {
+  var o = {}; o[LEDGER_KEY] = l;
+  chrome.storage.local.set(o, cb);
+}
+
+function stampNow() {
+  var d = new Date();
+  function p(n) { return (n < 10 ? '0' : '') + n; }
+  return (d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+// 连续两次导出（如先竖版后横版）会并发读改写台账，用队列串行化避免互相覆盖
+var ledgerQueue = Promise.resolve();
+
+function recordExport(period, kind) {
+  if (!period || period === '未知月份') return;
+  ledgerQueue = ledgerQueue.then(function () {
+    return new Promise(function (resolve) {
+      getLedger(function (l) {
+        var e = l[period] || {};
+        e[kind] = stampNow();
+        l[period] = e;
+        setLedger(l, resolve);
+      });
+    });
+  }).then(function () { refreshLedgerInfo(); });
+}
+
+// kind: 'detail'（竖版）/ 'horizontal'（横版）；showStatus: 是否在状态栏提示已导过
+function applyLedgerHint(period, showStatus) {
+  getLedger(function (l) {
+    var e = period ? l[period] : null;
+    var parts = [];
+    if (e && e.detail) parts.push('明细 ' + e.detail);
+    if (e && e.horizontal) parts.push('横版 ' + e.horizontal);
+    if (parts.length) {
+      $('exportBtn').classList.add('exported');
+      $('horizontalBtn').classList.add('exported');
+      if (showStatus) {
+        setStatus('提醒：' + period + ' 已导出过（' + parts.join('；') + '）。再次导出会生成带序号的新文件，不会覆盖。', 'warn');
+        return;
+      }
+    } else {
+      $('exportBtn').classList.remove('exported');
+      $('horizontalBtn').classList.remove('exported');
+      if (showStatus) setStatus('读取成功，可点击下方按钮导出。', 'ok');
+    }
+  });
+}
+
+function refreshLedgerInfo() {
+  getLedger(function (l) {
+    var months = Object.keys(l).sort();
+    var el = $('ledgerInfo');
+    if (!months.length) { el.textContent = '未记录'; return; }
+    if (months.length === 1) { el.textContent = '1 个月（' + months[0] + '）'; return; }
+    el.textContent = months.length + ' 个月（' + months[0] + ' ~ ' + months[months.length - 1] + '）';
+  });
+}
+
+// 清空台账：两段式确认（第一次点击进入确认态，4 秒内再点才真清）
+var clearArmed = false, clearTimer = null;
+$('clearLedgerBtn').addEventListener('click', function () {
+  var btn = $('clearLedgerBtn');
+  if (!clearArmed) {
+    clearArmed = true;
+    btn.textContent = '确认清空？';
+    btn.classList.add('danger');
+    clearTimer = setTimeout(function () {
+      clearArmed = false;
+      btn.textContent = '清空台账';
+      btn.classList.remove('danger');
+    }, 4000);
+    return;
+  }
+  clearTimeout(clearTimer);
+  clearArmed = false;
+  btn.textContent = '清空台账';
+  btn.classList.remove('danger');
+  chrome.storage.local.remove(LEDGER_KEY, function () {
+    refreshLedgerInfo();
+    $('exportBtn').classList.remove('exported');
+    $('horizontalBtn').classList.remove('exported');
+    setStatus('台账已清空。已导出的文件不受影响，仅清除「已导过」记录。', 'ok');
+  });
+});
+refreshLedgerInfo();
+
 // ---------- 横版汇总导出 ----------
 // 固定列：每月一行，统一表头，本月没有的项目留空，便于跨月 / 跨年直接合并
 var HORIZONTAL_COLUMNS = [
@@ -164,10 +265,13 @@ function buildLookup(data) {
       var key = normalizeLabel(it.label);
       if (!key) return;
       reg(key, v);
+      // 「区段」是 iHR 部分月份的前缀写法（如 1-3 月个税为「区段个人所得税」），剥掉后登记别名
+      var noSeg = key.replace(/^区段/, '');
+      if (noSeg !== key) reg(noSeg, v);
       // 去掉「缴费 / 税前 / 扣减额」等填充词再登记别名：
       // 如「企业年金个人缴费税前扣减额」→「企业年金个人」，「养老保险缴费_个人」→「养老保险个人」
-      var core = key.replace(/缴费|税前|扣减额/g, '');
-      if (core !== key) reg(core, v);
+      var core = noSeg.replace(/缴费|税前|扣减额/g, '');
+      if (core !== noSeg) reg(core, v);
       // 去掉「（个人）」后缀
       if (core.length > 2 && core.slice(-2) === '个人') reg(core.slice(0, -2), v);
       if (key.length > 2 && key.slice(-2) === '个人') reg(key.slice(0, -2), v);
@@ -260,8 +364,10 @@ $('horizontalBtn').addEventListener('click', function () {
       if (chrome.runtime.lastError) {
         setStatus('下载失败：' + chrome.runtime.lastError.message, 'err');
       } else if (warnings.length) {
+        recordExport(period, 'horizontal');
         setStatus('已导出横版汇总：工资单横版_' + period + '.xlsx。⚠ ' + warnings.join('；'), 'err');
       } else {
+        recordExport(period, 'horizontal');
         setStatus('已导出横版汇总：工资单横版_' + period + '.xlsx（明细与各区块小计勾稽一致）', 'ok');
       }
     }
@@ -318,6 +424,7 @@ $('exportBtn').addEventListener('click', function () {
       if (chrome.runtime.lastError) {
         setStatus('下载失败：' + chrome.runtime.lastError.message, 'err');
       } else {
+        recordExport(period, 'detail');
         setStatus('已导出：工资单_' + period + '.xlsx（见下载目录的「工资单导出」文件夹）', 'ok');
       }
     }

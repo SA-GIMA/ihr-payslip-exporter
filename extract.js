@@ -8,6 +8,27 @@
     return (el && el.textContent ? el.textContent : '').replace(/\s+/g, ' ').trim();
   }
 
+  // 改版容错：定位失败时给出「页面当前是什么状态」的诊断信息，
+  // 帮助区分三种情况——走错页面 / 未登录会话失效 / iHR 系统改版
+  function pageDiagnosis() {
+    var hints = [];
+    var html = document.documentElement ? document.documentElement.outerHTML : '';
+    if (document.querySelector('input[type="password"]')) {
+      hints.push('页面含密码输入框，可能未登录或已跳回登录页');
+    }
+    var hasMark = html.indexOf('my-payroll-info') !== -1 || html.indexOf('payroll-info-wp') !== -1;
+    if (hasMark) {
+      hints.push('页面源码里有工资单标识但主容器未渲染，可能页面还没加载完，稍等几秒重试');
+    } else {
+      hints.push('页面源码中完全没有工资单相关标识（#my-payroll-info / .payroll-info-wp），多半不是工资详情页，或系统已改版');
+    }
+    var bodyLen = (document.body && document.body.textContent ? document.body.textContent : '').replace(/\s+/g, '').length;
+    if (bodyLen < 50) {
+      hints.push('页面内容几乎为空，可能正在加载或会话已失效，请重新登录后再试');
+    }
+    return hints;
+  }
+
   function extractPayslip() {
     var root =
       document.querySelector('#my-payroll-info') ||
@@ -16,7 +37,9 @@
       return {
         ok: false,
         error: 'NOT_FOUND',
-        message: '当前页面没有找到工资详情区（#my-payroll-info）。请先进入“我的工资单 → 工资详情”页面。'
+        message: '当前页面没有找到工资详情区（#my-payroll-info）。' +
+          pageDiagnosis().join('；') +
+          '。当前页标题：' + (document.title || '（无）')
       };
     }
 
@@ -59,14 +82,48 @@
     });
 
     if (sections.length === 0) {
+      // 诊断：容器在，但里面没有预期的区块容器——报告容器内的实际子结构
+      var childClasses = [];
+      root.querySelectorAll(':scope > * [class], :scope > [class]').forEach(function (el) {
+        var c = String(el.className || '').trim();
+        if (c && childClasses.indexOf(c) === -1) childClasses.push(c);
+      });
       return {
         ok: false,
         error: 'EMPTY',
-        message: '找到了工资单容器但没有解析到任何明细，页面结构可能已变化，请反馈。'
+        message: '找到了工资单容器，但没有解析到任何明细区块（.pay-dtltab-wp）。' +
+          (childClasses.length ? '容器内现有的样式类：' + childClasses.slice(0, 6).join('、') + '。' : '容器内容为空。') +
+          '页面结构可能已改版，请把此信息反馈给维护人。'
       };
     }
 
-    return { ok: true, unit: unit, period: period, category: category, sections: sections };
+    // 改版容错：核对解析到的区块标题与预期的三个区块（应发 / 代扣 / 实发）
+    var EXPECTED = ['应发', '代扣', '实发'];
+    var foundTitles = sections.map(function (s) { return s.title; });
+    var matchesExpected = EXPECTED.some(function (k) {
+      return foundTitles.some(function (t) { return t.indexOf(k) !== -1; });
+    });
+    if (!matchesExpected) {
+      return {
+        ok: false,
+        error: 'STRUCTURE',
+        message: '解析到的区块标题（' + foundTitles.join(' / ') + '）与预期的「应发工资 / 代扣代缴 / 实发工资」都不匹配，' +
+          '页面结构可能已改版，请把此信息反馈给维护人。'
+      };
+    }
+
+    // 非致命异常：部分区块缺失 / 合计读不到 / 区块无明细，照常返回但带 warnings
+    var warnings = [];
+    EXPECTED.forEach(function (k) {
+      var found = foundTitles.some(function (t) { return t.indexOf(k) !== -1; });
+      if (!found) warnings.push('未找到「' + k + '」区块');
+    });
+    sections.forEach(function (sec) {
+      if (!sec.total) warnings.push('「' + sec.title + '」区块未读到合计金额');
+      else if (sec.items.length === 0) warnings.push('「' + sec.title + '」区块只有合计、没有明细条目');
+    });
+
+    return { ok: true, unit: unit, period: period, category: category, sections: sections, warnings: warnings };
   }
 
   if (typeof window !== 'undefined') {

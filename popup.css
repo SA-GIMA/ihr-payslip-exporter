@@ -22,6 +22,7 @@
   --accent-soft: rgba(110, 168, 220, 0.14);
   --pass: #8fb4e0;
   --pass-soft: rgba(110, 168, 220, 0.15);
+  --warn: #d9b96a;
   --fail: #e2939d;
   --fail-soft: rgba(226, 120, 136, 0.12);
 }
@@ -41,6 +42,7 @@
   --accent-soft: rgba(110, 168, 220, 0.16);
   --pass: #4f86ba;
   --pass-soft: rgba(110, 168, 220, 0.18);
+  --warn: #a4802e;
   --fail: #c4757f;
   --fail-soft: rgba(226, 120, 136, 0.14);
 }
@@ -91,6 +93,7 @@ h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.5px; }
   box-shadow: var(--shadow-2);
 }
 .status.err { border-color: rgba(226, 120, 136, 0.45); color: var(--fail); }
+.status.warn { border-color: rgba(212, 178, 106, 0.5); color: var(--warn); }
 .status.ok  { border-color: rgba(110, 168, 220, 0.45); }
 .hidden { display: none; }
 
@@ -190,6 +193,13 @@ h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.5px; }
   transform: translateY(-1px);
 }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+
+/* 台账：该月已导出过时按钮灰显并带提示（仍可点击重导） */
+.btn.exported { opacity: 0.55; }
+.btn.exported::after { content: "（已导过）"; font-size: 11px; font-weight: 400; letter-spacing: 0; }
+
+.ledger-line { display: flex; align-items: center; gap: 4px; }
+.link-btn.danger { color: var(--fail); font-weight: 700; }
 
 .foot {
   text-align: center; font-size: 11px; color: var(--text-dim); padding-bottom: 4px;
