@@ -87,9 +87,9 @@ $('readBtn').addEventListener('click', function () {
           if (resp.warnings && resp.warnings.length) {
             // 改版容错：部分区块异常时优先显示异常信息，同时照常灰显已导月份按钮
             setStatus('读取成功，但有异常：' + resp.warnings.join('；'), 'warn');
-            applyLedgerHint(resp.period, false);
+            applyLedgerHint(resp.period, resp.category, false);
           } else {
-            applyLedgerHint(resp.period, true);
+            applyLedgerHint(resp.period, resp.category, true);
           }
         });
       }
@@ -161,14 +161,16 @@ function stampNow() {
 // 连续两次导出（如先竖版后横版）会并发读改写台账，用队列串行化避免互相覆盖
 var ledgerQueue = Promise.resolve();
 
-function recordExport(period, kind) {
+// 台账键 = 月份 + 类别后缀（同月月薪与年终奖金各记各的）
+function recordExport(period, category, kind) {
   if (!period || period === '未知月份') return;
+  var key = period + catSuffix(category);
   ledgerQueue = ledgerQueue.then(function () {
     return new Promise(function (resolve) {
       getLedger(function (l) {
-        var e = l[period] || {};
+        var e = l[key] || {};
         e[kind] = stampNow();
-        l[period] = e;
+        l[key] = e;
         setLedger(l, resolve);
       });
     });
@@ -176,9 +178,9 @@ function recordExport(period, kind) {
 }
 
 // kind: 'detail'（竖版）/ 'horizontal'（横版）；showStatus: 是否在状态栏提示已导过
-function applyLedgerHint(period, showStatus) {
+function applyLedgerHint(period, category, showStatus) {
   getLedger(function (l) {
-    var e = period ? l[period] : null;
+    var e = period ? l[period + catSuffix(category)] : null;
     var parts = [];
     if (e && e.detail) parts.push('明细 ' + e.detail);
     if (e && e.horizontal) parts.push('横版 ' + e.horizontal);
@@ -186,7 +188,7 @@ function applyLedgerHint(period, showStatus) {
       $('exportBtn').classList.add('exported');
       $('horizontalBtn').classList.add('exported');
       if (showStatus) {
-        setStatus('提醒：' + period + ' 已导出过（' + parts.join('；') + '）。再次导出会生成带序号的新文件，不会覆盖。', 'warn');
+        setStatus('提醒：' + period + (catSuffix(category) ? '（' + (category || '').trim() + '）' : '') + ' 已导出过（' + parts.join('；') + '）。再次导出会生成带序号的新文件，不会覆盖。', 'warn');
         return;
       }
     } else {
@@ -199,11 +201,16 @@ function applyLedgerHint(period, showStatus) {
 
 function refreshLedgerInfo() {
   getLedger(function (l) {
-    var months = Object.keys(l).sort();
+    var periods = [];
+    Object.keys(l).forEach(function (k) {
+      var p = k.slice(0, 6);
+      if (periods.indexOf(p) === -1) periods.push(p);
+    });
+    periods.sort();
     var el = $('ledgerInfo');
-    if (!months.length) { el.textContent = '未记录'; return; }
-    if (months.length === 1) { el.textContent = '1 个月（' + months[0] + '）'; return; }
-    el.textContent = months.length + ' 个月（' + months[0] + ' ~ ' + months[months.length - 1] + '）';
+    if (!periods.length) { el.textContent = '未记录'; return; }
+    if (periods.length === 1) { el.textContent = '1 个月（' + periods[0] + '）'; return; }
+    el.textContent = periods.length + ' 个月（' + periods[0] + ' ~ ' + periods[periods.length - 1] + '）';
   });
 }
 
@@ -237,15 +244,22 @@ refreshLedgerInfo();
 
 // ---------- 横版汇总导出 ----------
 // 固定列：每月一行，统一表头，本月没有的项目留空，便于跨月 / 跨年直接合并
+// v2.5.0：+类别（区分常规工资 / 年终奖金等同月多记录）、+职业发展清算、+年终奖税、+合理避税
 var HORIZONTAL_COLUMNS = [
-  '月份', '实发', '应发', '代扣代缴小计',
+  '月份', '类别', '实发', '应发', '代扣代缴小计',
   '基本工资', '职位工资', '津贴补贴', '职务津贴', '住房补贴', '异地工作补贴',
   '职级奖金', '月度奖金', '季度奖金', '专项奖金', '通信费补贴', '节日补贴',
   '专家补贴', '大单奖励', '防暑降温费', '采暖补贴', '1-4月奖金清算',
-  '上年奖金清算', '年终一次性',
+  '上年奖金清算', '职业发展清算', '年终一次性',
   '养老保险_个人', '失业保险_个人', '医疗保险_个人', '住房公积金_个人',
-  '住房公积金调整_个人', '企业年金_个人', '个人所得税'
+  '住房公积金调整_个人', '企业年金_个人', '个人所得税', '年终奖税', '合理避税'
 ];
+
+// 类别后缀：常规工资（月薪）不带后缀，其余（如年终奖金）拼进文件名，避免同月两种记录文件名撞车
+function catSuffix(category) {
+  var cat = (category || '').trim();
+  return cat && cat !== '常规工资' ? '_' + cat : '';
+}
 
 // 归一化：去掉空格 / 全半角括号 / 各类连字符与下划线，用于标签模糊匹配
 function normalizeLabel(s) {
@@ -278,6 +292,8 @@ function buildLookup(data) {
       // 「基本医疗保险」→「医疗保险」
       var core2 = core.replace(/^基本/, '');
       if (core2 !== core) reg(core2, v);
+      // 年终奖单页面标签「年终奖金」→「年终一次性」列
+      if (noSeg === '年终奖金') reg('年终一次性', v);
     });
   });
   return map;
@@ -312,7 +328,7 @@ $('horizontalBtn').addEventListener('click', function () {
   var lookup = buildLookup(data);
   var totals = sectionTotals(data);
 
-  var row = { '月份': period };
+  var row = { '月份': period, '类别': data.category || '' };
   row['实发'] = totals.shifa !== null ? totals.shifa : lookupWith(lookup, ['实发工资', '实发合计', '实发']);
   row['应发'] = totals.yingfa !== null ? totals.yingfa : lookupWith(lookup, ['应发工资', '应发合计', '应发']);
   row['代扣代缴小计'] = totals.dakou !== null ? totals.dakou : lookupWith(lookup, ['代扣代缴合计', '代扣合计']);
@@ -333,7 +349,7 @@ $('horizontalBtn').addEventListener('click', function () {
   [['应发', '应发工资'], ['代扣代缴小计', '代扣代缴']].forEach(function (pair) {
     var totalVal = row[pair[0]];
     var startCol = pair[0] === '应发' ? '基本工资' : '养老保险_个人';
-    var endCol = pair[0] === '应发' ? '年终一次性' : '个人所得税';
+    var endCol = pair[0] === '应发' ? '年终一次性' : '年终奖税';
     var s = 0, i = HORIZONTAL_COLUMNS.indexOf(startCol), j = HORIZONTAL_COLUMNS.indexOf(endCol);
     for (var k = i; k <= j; k++) {
       var v = row[HORIZONTAL_COLUMNS[k]];
@@ -352,10 +368,11 @@ $('horizontalBtn').addEventListener('click', function () {
   var wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
   var blob = new Blob([wbout], { type: 'application/octet-stream' });
   var url = URL.createObjectURL(blob);
+  var hFname = '工资单横版_' + period + catSuffix(data.category) + '.xlsx';
   chrome.downloads.download(
     {
       url: url,
-      filename: '工资单导出/工资单横版_' + period + '.xlsx',
+      filename: '工资单导出/' + hFname,
       conflictAction: 'uniquify',
       saveAs: false
     },
@@ -364,11 +381,11 @@ $('horizontalBtn').addEventListener('click', function () {
       if (chrome.runtime.lastError) {
         setStatus('下载失败：' + chrome.runtime.lastError.message, 'err');
       } else if (warnings.length) {
-        recordExport(period, 'horizontal');
-        setStatus('已导出横版汇总：工资单横版_' + period + '.xlsx。⚠ ' + warnings.join('；'), 'err');
+        recordExport(period, data.category, 'horizontal');
+        setStatus('已导出横版汇总：' + hFname + '。⚠ ' + warnings.join('；'), 'err');
       } else {
-        recordExport(period, 'horizontal');
-        setStatus('已导出横版汇总：工资单横版_' + period + '.xlsx（明细与各区块小计勾稽一致）', 'ok');
+        recordExport(period, data.category, 'horizontal');
+        setStatus('已导出横版汇总：' + hFname + '（明细与各区块小计勾稽一致）', 'ok');
       }
     }
   );
@@ -412,10 +429,11 @@ $('exportBtn').addEventListener('click', function () {
   var wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
   var blob = new Blob([wbout], { type: 'application/octet-stream' });
   var url = URL.createObjectURL(blob);
+  var dFname = '工资单_' + period + catSuffix(data.category) + '.xlsx';
   chrome.downloads.download(
     {
       url: url,
-      filename: '工资单导出/工资单_' + period + '.xlsx',
+      filename: '工资单导出/' + dFname,
       conflictAction: 'uniquify',
       saveAs: false
     },
@@ -424,8 +442,8 @@ $('exportBtn').addEventListener('click', function () {
       if (chrome.runtime.lastError) {
         setStatus('下载失败：' + chrome.runtime.lastError.message, 'err');
       } else {
-        recordExport(period, 'detail');
-        setStatus('已导出：工资单_' + period + '.xlsx（见下载目录的「工资单导出」文件夹）', 'ok');
+        recordExport(period, data.category, 'detail');
+        setStatus('已导出：' + dFname + '（见下载目录的「工资单导出」文件夹）', 'ok');
       }
     }
   );

@@ -4,13 +4,13 @@
 // ---------- 纯逻辑 ----------
 
 var HORIZONTAL_COLUMNS = [
-  '月份', '实发', '应发', '代扣代缴小计',
+  '月份', '类别', '实发', '应发', '代扣代缴小计',
   '基本工资', '职位工资', '津贴补贴', '职务津贴', '住房补贴', '异地工作补贴',
   '职级奖金', '月度奖金', '季度奖金', '专项奖金', '通信费补贴', '节日补贴',
   '专家补贴', '大单奖励', '防暑降温费', '采暖补贴', '1-4月奖金清算',
-  '上年奖金清算', '年终一次性',
+  '上年奖金清算', '职业发展清算', '年终一次性',
   '养老保险_个人', '失业保险_个人', '医疗保险_个人', '住房公积金_个人',
-  '住房公积金调整_个人', '企业年金_个人', '个人所得税'
+  '住房公积金调整_个人', '企业年金_个人', '个人所得税', '年终奖税', '合理避税'
 ];
 
 function toNum(s) {
@@ -44,7 +44,7 @@ function normalizeMonth(v) {
 }
 
 // 解析一张「工资汇总」表的 AOA（sheet_to_json header:1 的结果）
-// 返回 { rows: [{month, values}], error }
+// 返回 { rows: [{month, cat, values}], error }；无「类别」列的旧文件默认「常规工资」
 function parseHorizontalAOA(aoa) {
   // 过滤全空行
   var lines = aoa.filter(function (r) {
@@ -55,10 +55,12 @@ function parseHorizontalAOA(aoa) {
   var header = lines[0];
   var idx = {};   // 固定列名 → 表头列号
   var monthIdx = -1;
+  var catIdx = -1;
   header.forEach(function (h, i) {
     var k = normalizeLabel(h);
     if (!k) return;
     if (k === '月份') monthIdx = i;
+    if (k === '类别') catIdx = i;
     if (HORIZONTAL_COLUMNS.indexOf(h) !== -1 && idx[h] === undefined) idx[h] = i;
   });
 
@@ -72,48 +74,60 @@ function parseHorizontalAOA(aoa) {
   lines.slice(1).forEach(function (line) {
     var month = normalizeMonth(line[monthIdx]);
     if (!month) return; // 合计行 / 干扰行自动跳过
+    var cat = catIdx !== -1 ? String(line[catIdx] === undefined || line[catIdx] === null ? '' : line[catIdx]).trim() : '';
     var values = {};
     HORIZONTAL_COLUMNS.forEach(function (col) {
-      if (col === '月份') return;
+      if (col === '月份' || col === '类别') return;
       var i = idx[col];
       if (i === undefined) { values[col] = ''; return; }
       var v = toNum(line[i]);
       values[col] = typeof v === 'number' ? v : '';
     });
-    rows.push({ month: month, values: values });
+    rows.push({ month: month, cat: cat || '常规工资', values: values });
   });
   if (!rows.length) return { rows: [], error: '没有可识别的月份数据行' };
   return { rows: rows, error: null };
 }
 
-// 合并多文件解析结果：同月取后导入的（通常是更晚导出的修正版），记录重复
-// 返回 { merged: [month 排序后的 {month, values}], dups: [msg] }
+// 合并多文件解析结果：同月同类（如 12 月月薪 vs 年终奖金是两条记录）都保留，
+// 仅当月份+类别都相同时取后导入的（通常是更晚导出的修正版），记录重复
+// 返回 { merged: [按月→类别排序后的 {month, cat, values}], dups: [msg] }
+function catRank(c) { return c === '常规工资' ? 0 : 1; }
+
 function mergeRows(fileRowsList) {
-  var byMonth = {};
+  var byKey = {};
   var dups = [];
   fileRowsList.forEach(function (fr) {
     fr.rows.forEach(function (r) {
-      if (byMonth[r.month]) {
-        dups.push(r.month + '（' + byMonth[r.month].source + ' → ' + fr.source + '，采用后者）');
+      var key = r.month + '|' + (r.cat || '常规工资');
+      if (byKey[key]) {
+        dups.push(r.month + '（' + r.cat + '，' + byKey[key].source + ' → ' + fr.source + '，采用后者）');
       }
       r.source = fr.source;
-      byMonth[r.month] = r;
+      byKey[key] = r;
     });
   });
-  var merged = Object.keys(byMonth).sort().map(function (k) { return byMonth[k]; });
+  var merged = Object.keys(byKey).map(function (k) { return byKey[k]; });
+  merged.sort(function (a, b) {
+    if (a.month !== b.month) return a.month < b.month ? -1 : 1;
+    if (catRank(a.cat) !== catRank(b.cat)) return catRank(a.cat) - catRank(b.cat);
+    return (a.cat || '') < (b.cat || '') ? -1 : 1;
+  });
   return { merged: merged, dups: dups };
 }
 
-// 生成年报 AOA：表头 + 按月排序的数据行 + 合计行（全列无值则该列留空）
+// 生成年报 AOA：表头 + 数据行（月份 | 类别 | 各列）+ 合计行（全列无值则该列留空）
 function buildAnnualAOA(merged) {
   var aoa = [HORIZONTAL_COLUMNS.slice()];
   merged.forEach(function (r) {
-    aoa.push([r.month].concat(HORIZONTAL_COLUMNS.slice(1).map(function (c) {
-      return r.values[c] === undefined ? '' : r.values[c];
-    })));
+    var line = [r.month, r.cat || '常规工资'];
+    HORIZONTAL_COLUMNS.slice(2).forEach(function (c) {
+      line.push(r.values[c] === undefined ? '' : r.values[c]);
+    });
+    aoa.push(line);
   });
-  var totals = ['合计'];
-  HORIZONTAL_COLUMNS.slice(1).forEach(function (col) {
+  var totals = ['合计', ''];
+  HORIZONTAL_COLUMNS.slice(2).forEach(function (col) {
     var sum = 0, has = false;
     merged.forEach(function (r) {
       var v = r.values[col];
@@ -222,16 +236,19 @@ function afterAllParsed(results) {
     chrome.storage.local.set({
       lastMerged: {
         savedAt: Date.now(),
-        rows: mr.merged.map(function (r) { return { month: r.month, values: r.values }; })
+        rows: mr.merged.map(function (r) { return { month: r.month, cat: r.cat, values: r.values }; })
       }
     });
     $('showChartsBtn').disabled = false;
   } catch (e) { /* storage 异常不影响合并功能 */ }
 
+  var monthCount = {};
+  mr.merged.forEach(function (r) { monthCount[r.month] = 1; });
+  var nMonths = Object.keys(monthCount).length;
   var first = mr.merged[0].month, last = mr.merged[mr.merged.length - 1].month;
   $('monthSummary').textContent =
     first.slice(0, 4) + '-' + first.slice(4) + ' ~ ' + last.slice(0, 4) + '-' + last.slice(4) +
-    '，共 ' + mr.merged.length + ' 个月';
+    '，共 ' + nMonths + ' 个月' + (mr.merged.length > nMonths ? ' / ' + mr.merged.length + ' 条记录（含年终奖金等加发）' : '');
   var dupBadge = $('dupBadge');
   if (mr.dups.length) {
     dupBadge.textContent = '⚠ ' + mr.dups.length + ' 个月重复';
@@ -247,8 +264,8 @@ function afterAllParsed(results) {
 
   var fileCount = okFiles.length;
   setStatus(
-    '就绪：' + fileCount + ' 个文件、' + mr.merged.length + ' 个月。' +
-    (mr.dups.length ? '重复月份已按后导入文件取值。' : '') +
+    '就绪：' + fileCount + ' 个文件、' + nMonths + ' 个月（' + mr.merged.length + ' 条记录）。' +
+    (mr.dups.length ? '重复记录已按后导入文件取值。' : '') +
     '点击「生成年度报表」导出。', 'ok'
   );
 }
@@ -329,7 +346,7 @@ $('mergeBtn').addEventListener('click', function () {
       if (chrome.runtime.lastError) {
         setStatus('下载失败：' + chrome.runtime.lastError.message, 'err');
       } else {
-        setStatus('已生成 ' + fname + '（' + currentMerged.length + ' 个月 + 合计行），保存在「下载/工资单导出/」。', 'ok');
+        setStatus('已生成 ' + fname + '（' + currentMerged.length + ' 条记录 + 合计行），保存在「下载/工资单导出/」。', 'ok');
       }
     }
   );

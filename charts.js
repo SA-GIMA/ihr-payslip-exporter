@@ -4,23 +4,23 @@
 // ---------- 纯逻辑 ----------
 
 var HORIZONTAL_COLUMNS = [
-  '月份', '实发', '应发', '代扣代缴小计',
+  '月份', '类别', '实发', '应发', '代扣代缴小计',
   '基本工资', '职位工资', '津贴补贴', '职务津贴', '住房补贴', '异地工作补贴',
   '职级奖金', '月度奖金', '季度奖金', '专项奖金', '通信费补贴', '节日补贴',
   '专家补贴', '大单奖励', '防暑降温费', '采暖补贴', '1-4月奖金清算',
-  '上年奖金清算', '年终一次性',
+  '上年奖金清算', '职业发展清算', '年终一次性',
   '养老保险_个人', '失业保险_个人', '医疗保险_个人', '住房公积金_个人',
-  '住房公积金调整_个人', '企业年金_个人', '个人所得税'
+  '住房公积金调整_个人', '企业年金_个人', '个人所得税', '年终奖税', '合理避税'
 ];
 
 var INCOME_GROUPS = [
   { name: '固定薪酬', cols: ['基本工资', '职位工资', '职务津贴', '住房补贴', '津贴补贴'] },
-  { name: '绩效奖金', cols: ['职级奖金', '月度奖金', '季度奖金', '专项奖金', '1-4月奖金清算', '上年奖金清算', '年终一次性'] },
+  { name: '绩效奖金', cols: ['职级奖金', '月度奖金', '季度奖金', '专项奖金', '1-4月奖金清算', '上年奖金清算', '职业发展清算', '年终一次性'] },
   { name: '补贴福利', cols: ['异地工作补贴', '通信费补贴', '节日补贴', '专家补贴', '大单奖励', '防暑降温费', '采暖补贴'] }
 ];
 
 var DEDUCTION_COLS = ['养老保险_个人', '失业保险_个人', '医疗保险_个人',
-  '住房公积金_个人', '住房公积金调整_个人', '企业年金_个人', '个人所得税'];
+  '住房公积金_个人', '住房公积金调整_个人', '企业年金_个人', '个人所得税', '年终奖税'];
 
 var PALETTE = ['#6ea8dc', '#a89ae8', '#7fc8c0', '#e0b48a', '#9cb4e8', '#d8a0c0', '#86c8a8', '#e0a0a0'];
 
@@ -58,10 +58,12 @@ function parseHorizontalAOA(aoa) {
   var header = lines[0];
   var idx = {};
   var monthIdx = -1;
+  var catIdx = -1;
   header.forEach(function (h, i) {
     var k = normalizeLabel(h);
     if (!k) return;
     if (k === '月份') monthIdx = i;
+    if (k === '类别') catIdx = i;
     if (HORIZONTAL_COLUMNS.indexOf(h) !== -1 && idx[h] === undefined) idx[h] = i;
   });
   if (monthIdx === -1) return { rows: [], error: '找不到「月份」列' };
@@ -71,15 +73,16 @@ function parseHorizontalAOA(aoa) {
   lines.slice(1).forEach(function (line) {
     var month = normalizeMonth(line[monthIdx]);
     if (!month) return; // 「合计」行自动跳过
+    var cat = catIdx !== -1 ? String(line[catIdx] === undefined || line[catIdx] === null ? '' : line[catIdx]).trim() : '';
     var values = {};
     HORIZONTAL_COLUMNS.forEach(function (col) {
-      if (col === '月份') return;
+      if (col === '月份' || col === '类别') return;
       var i = idx[col];
       if (i === undefined) { values[col] = ''; return; }
       var v = toNum(line[i]);
       values[col] = typeof v === 'number' ? v : '';
     });
-    rows.push({ month: month, values: values });
+    rows.push({ month: month, cat: cat || '常规工资', values: values });
   });
   if (!rows.length) return { rows: [], error: '没有可识别的月份数据行' };
   return { rows: rows, error: null };
@@ -94,22 +97,45 @@ function sumCol(rows, col) {
   return Math.round(s * 100) / 100;
 }
 
+// 同一个月可能有多条记录（月薪 + 年终奖金），按月聚合供折线 / 环比 / 月均使用
+function aggregateByMonth(rows) {
+  var byMonth = {};
+  rows.forEach(function (r) {
+    var m = byMonth[r.month];
+    if (!m) m = byMonth[r.month] = { month: r.month, values: {} };
+    for (var k in r.values) {
+      var v = r.values[k];
+      if (typeof v === 'number') m.values[k] = (m.values[k] || 0) + v;
+      else if (!(k in m.values)) m.values[k] = '';
+    }
+  });
+  return Object.keys(byMonth).sort().map(function (k) { return byMonth[k]; });
+}
+
 // 全部统计量：KPI、折线序列、构成、自动洞察
+// rows 可含同月多条记录（月薪 + 年终奖金）；折线 / 月均 / 环比按月聚合，构成按记录求和
 function computeStats(rows) {
   rows = rows.slice().sort(function (a, b) { return a.month < b.month ? -1 : 1; });
   var n = rows.length;
+  var monthly = aggregateByMonth(rows);
+  var nMonths = monthly.length;
+
   var kpi = {
     yingfa: sumCol(rows, '应发'),
     shifa: sumCol(rows, '实发'),
     dakou: sumCol(rows, '代扣代缴小计'),
-    tax: sumCol(rows, '个人所得税')
+    tax: sumCol(rows, '个人所得税'),
+    bisui: sumCol(rows, '合理避税'),
+    bonus: sumCol(rows, '年终一次性'),
+    recordCount: n,
+    monthCount: nMonths
   };
-  kpi.avgShifa = n ? Math.round(kpi.shifa / n * 100) / 100 : 0;
+  kpi.avgShifa = nMonths ? Math.round(kpi.shifa / nMonths * 100) / 100 : 0;
 
   var line = {
-    months: rows.map(function (r) { return r.month; }),
-    yingfa: rows.map(function (r) { return typeof r.values['应发'] === 'number' ? r.values['应发'] : 0; }),
-    shifa: rows.map(function (r) { return typeof r.values['实发'] === 'number' ? r.values['实发'] : 0; })
+    months: monthly.map(function (r) { return r.month; }),
+    yingfa: monthly.map(function (r) { return typeof r.values['应发'] === 'number' ? r.values['应发'] : 0; }),
+    shifa: monthly.map(function (r) { return typeof r.values['实发'] === 'number' ? r.values['实发'] : 0; })
   };
 
   // 收入构成：组 + 明细
@@ -141,11 +167,11 @@ function computeStats(rows) {
   }
   var dakouPct = kpi.yingfa > 0 ? Math.round(kpi.dakou / kpi.yingfa * 1000) / 10 : 0;
 
-  // 自动洞察
+  // 自动洞察（按月聚合：同月的月薪 + 年终奖金合并成一个月看趋势）
   var insights = [];
-  if (n >= 2) {
-    var best = rows[0], worst = rows[0];
-    rows.forEach(function (r) {
+  if (nMonths >= 2) {
+    var best = monthly[0], worst = monthly[0];
+    monthly.forEach(function (r) {
       var v = typeof r.values['实发'] === 'number' ? r.values['实发'] : 0;
       var bv = typeof best.values['实发'] === 'number' ? best.values['实发'] : 0;
       var wv = typeof worst.values['实发'] === 'number' ? worst.values['实发'] : 0;
@@ -157,11 +183,11 @@ function computeStats(rows) {
 
     // 环比降幅最大的月份
     var drop = null;
-    for (var i = 1; i < rows.length; i++) {
-      var prev = typeof rows[i - 1].values['实发'] === 'number' ? rows[i - 1].values['实发'] : 0;
-      var cur = typeof rows[i].values['实发'] === 'number' ? rows[i].values['实发'] : 0;
+    for (var i = 1; i < monthly.length; i++) {
+      var prev = typeof monthly[i - 1].values['实发'] === 'number' ? monthly[i - 1].values['实发'] : 0;
+      var cur = typeof monthly[i].values['实发'] === 'number' ? monthly[i].values['实发'] : 0;
       if (prev > 0 && (prev - cur) / prev > (drop ? (drop.prev - drop.cur) / drop.prev : 0.08)) {
-        drop = { month: rows[i].month, prev: prev, cur: cur };
+        drop = { month: monthly[i].month, prev: prev, cur: cur };
       }
     }
     if (drop) {
@@ -173,12 +199,12 @@ function computeStats(rows) {
 
     // 公积金/社保基数跳变（相邻月差额 > 15%）；「住房公积金调整_个人」是一次性补差列，正常归零，不检测
     ['住房公积金_个人', '养老保险_个人'].forEach(function (c) {
-      for (var j = 1; j < rows.length; j++) {
-        var p = typeof rows[j - 1].values[c] === 'number' ? rows[j - 1].values[c] : 0;
-        var q = typeof rows[j].values[c] === 'number' ? rows[j].values[c] : 0;
+      for (var j = 1; j < monthly.length; j++) {
+        var p = typeof monthly[j - 1].values[c] === 'number' ? monthly[j - 1].values[c] : 0;
+        var q = typeof monthly[j].values[c] === 'number' ? monthly[j].values[c] : 0;
         if (p > 0 && Math.abs(q - p) / p > 0.15) {
           insights.push({
-            text: mLabel(rows[j].month) + '「' + c.replace('_个人', '') + '」由 ' + fmtMoney(p) +
+            text: mLabel(monthly[j].month) + '「' + c.replace('_个人', '') + '」由 ' + fmtMoney(p) +
               ' 变为 ' + fmtMoney(q) + '（' + (q > p ? '上调' : '下调') + '），疑似基数调整。'
           });
           break;
@@ -188,6 +214,13 @@ function computeStats(rows) {
   }
   if (kpi.yingfa > 0 && kpi.dakou > 0) {
     insights.push({ text: '全年代扣合计占应发的 <b>' + dakouPct + '%</b>，其中个人所得税占 ' + (kpi.tax / kpi.yingfa * 100).toFixed(2) + '%。' });
+  }
+  if (kpi.bonus > 0) {
+    insights.push({
+      text: '全年「年终一次性」合计 <b>' + fmtMoney(kpi.bonus) + '</b> 元' +
+        (kpi.yingfa > 0 ? '，占全年应发 ' + (kpi.bonus / kpi.yingfa * 100).toFixed(1) + '%' : '') +
+        (kpi.bisui > 0 ? '；年终奖单另记录合理避税 ' + fmtMoney(kpi.bisui) + ' 元' : '') + '。'
+    });
   }
 
   return {
@@ -317,15 +350,20 @@ function renderAll(rows) {
   $('reportTitle').textContent = stats.months[0].slice(0, 4) + ' 年度工资总览';
   $('reportSub').textContent = stats.months[0].slice(0, 4) + '.' + stats.months[0].slice(4) + ' — ' +
     stats.months[stats.months.length - 1].slice(0, 4) + '.' + stats.months[stats.months.length - 1].slice(4) +
-    ' · 共 ' + stats.n + ' 个月 · 全部本地计算';
+    ' · 共 ' + stats.kpi.monthCount + ' 个月' +
+    (stats.n > stats.kpi.monthCount ? '（含年终奖金等加发 ' + (stats.n - stats.kpi.monthCount) + ' 条）' : '') +
+    ' · 全部本地计算';
 
   var kpis = [
     { label: '全年应发工资', value: fmtMoney(stats.kpi.yingfa), note: '' },
     { label: '全年实发（到手）', value: fmtMoney(stats.kpi.shifa), note: '' },
-    { label: '月均到手', value: fmtMoney(stats.kpi.avgShifa), note: stats.n + ' 个月平均' },
+    { label: '月均到手', value: fmtMoney(stats.kpi.avgShifa), note: stats.kpi.monthCount + ' 个月平均' },
     { label: '全年代扣合计', value: fmtMoney(stats.kpi.dakou), note: '占应发 ' + stats.dakouPct + '%' },
     { label: '全年个人所得税', value: fmtMoney(stats.kpi.tax), note: '' }
   ];
+  if (stats.kpi.bisui > 0) {
+    kpis.push({ label: '全年合理避税', value: fmtMoney(stats.kpi.bisui), note: '来自年终奖单' });
+  }
   $('kpiGrid').innerHTML = kpis.map(function (k) {
     return '<div class="kpi"><div class="kpi-label">' + k.label + '</div>' +
       '<div class="kpi-value">' + k.value + '</div>' +
@@ -444,7 +482,8 @@ if (typeof chrome !== 'undefined' && chrome.storage) {
     { month: '202608', values: { '实发': 6915.94, '应发': 11760.68, '代扣代缴小计': 4844.74, '基本工资': 16520 / 12, '职位工资': 3026, '月度奖金': 1500, '防暑降温费': 300, '异地工作补贴': 1000, '通信费补贴': 130, '养老保险_个人': 1258.08, '失业保险_个人': 47.18, '医疗保险_个人': 314.52, '住房公积金_个人': 1887.12, '住房公积金调整_个人': 993.84, '企业年金_个人': 290.93, '个人所得税': 53.07 } },
     { month: '202610', values: { '实发': 8594.00, '应发': 12456.59, '代扣代缴小计': 3862.59, '基本工资': 16520 / 12, '职位工资': 3100, '季度奖金': 2425.18, '采暖补贴': 1700, '节日补贴': 1000, '异地工作补贴': 1000, '通信费补贴': 130, '养老保险_个人': 1258.08, '失业保险_个人': 47.18, '医疗保险_个人': 314.52, '住房公积金_个人': 1887.12, '企业年金_个人': 290.93, '个人所得税': 64.76 } },
     { month: '202611', values: { '实发': 6463.63, '应发': 10300.54, '代扣代缴小计': 3836.91, '基本工资': 16520 / 12, '职位工资': 3100, '季度奖金': 1969.13, '异地工作补贴': 1000, '通信费补贴': 130, '养老保险_个人': 1258.08, '失业保险_个人': 47.18, '医疗保险_个人': 314.52, '住房公积金_个人': 1887.12, '企业年金_个人': 290.93, '个人所得税': 39.08 } },
-    { month: '202612', values: { '实发': 3833.71, '应发': 7631.54, '代扣代缴小计': 3797.83, '基本工资': 16520 / 12, '职位工资': 3100, '专项奖金': 1111.54, '异地工作补贴': 1000, '通信费补贴': 130, '养老保险_个人': 1258.08, '失业保险_个人': 47.18, '医疗保险_个人': 314.52, '住房公积金_个人': 1887.12, '企业年金_个人': 290.93 } }
+    { month: '202612', values: { '实发': 3833.71, '应发': 7631.54, '代扣代缴小计': 3797.83, '基本工资': 16520 / 12, '职位工资': 3100, '专项奖金': 1111.54, '异地工作补贴': 1000, '通信费补贴': 130, '养老保险_个人': 1258.08, '失业保险_个人': 47.18, '医疗保险_个人': 314.52, '住房公积金_个人': 1887.12, '企业年金_个人': 290.93 } },
+    { month: '202612', cat: '年终奖金', values: { '实发': 74158.36, '应发': 78464.77, '代扣代缴小计': 4306.41, '月度奖金': 1811.41, '季度奖金': 1969.13, '上年奖金清算': -685, '职业发展清算': 903, '年终一次性': 74466.23, '个人所得税': 3226.41, '年终奖税': 1080, '合理避税': 2970.18 } }
   ];
   renderAll(MOCK);
 }
