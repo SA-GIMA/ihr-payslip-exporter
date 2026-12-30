@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>工资单导出助手 · iHR 工资单一键导出 Excel</title>
-  <meta name="description" content="iHR 人力资源管理系统的浏览器插件：工资详情页一键导出 Excel，固定 30 列横版汇总、年度合并、图表分析，全程本地运行。" />
+  <meta name="description" content="iHR 人力资源管理系统的浏览器插件：工资详情页一键导出 Excel，固定 34 列横版汇总（支持年终奖双记录）、年度合并、图表分析，全程本地运行。" />
   <link rel="icon" href="icon16.png" />
   <style>
     :root {
@@ -253,7 +253,7 @@
       <h1>iHR 工资单，<span class="grad">一键导出成 Excel</span></h1>
       <p class="tagline">
         在「我的工资单 → 工资详情」页一键读取全部明细，导出为结构化 Excel。
-        固定 30 列横版汇总让每个月的数据天然对齐——年度合并、图表分析，都是点一下的事。
+        固定 34 列横版汇总让每个月的数据天然对齐——月薪与年终奖金各占一行，年度合并、图表分析，都是点一下的事。
       </p>
       <p class="note">只读取页面已显示的内容，不联网上传，Excel 由本地打包的 SheetJS 生成。</p>
       <div class="cta">
@@ -328,7 +328,7 @@
           <thead><tr><th>操作</th><th>文件名</th><th>内容</th></tr></thead>
           <tbody>
             <tr><td>导出明细 Excel</td><td><code>工资单_YYYYMM.xlsx</code></td><td>工资明细长表 + 跨月汇总横表</td></tr>
-            <tr><td>导出横版汇总表</td><td><code>工资单横版_YYYYMM.xlsx</code></td><td>固定 30 列统一表头，一行一个月，缺项留空</td></tr>
+            <tr><td>导出横版汇总表</td><td><code>工资单横版_YYYYMM[_类别].xlsx</code></td><td>固定 34 列统一表头，一行一条发薪记录，缺项留空</td></tr>
             <tr><td>合并年度报表</td><td><code>工资单年报_YYYY.xlsx</code></td><td>多文件合并：去重、排序、末行合计</td></tr>
           </tbody>
         </table>
