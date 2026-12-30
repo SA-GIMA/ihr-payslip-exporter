@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="stylesheet" href="popup.css" />
   <link rel="stylesheet" href="charts.css" />
 </head>
@@ -10,9 +11,13 @@
     <header class="topbar">
       <div class="brand">
         <span class="brand-dot"></span>
-        <h1 id="pageTitle">年度图表 · 工资单导出助手</h1>
+        <h1 id="pageTitle">年度工资总览 · 工资单导出助手</h1>
       </div>
-      <button id="themeToggle" class="icon-btn" title="切换深色 / 浅色模式">◐</button>
+      <div class="topbar-tools">
+        <button id="privacyBtn" class="tool-btn">隐藏金额</button>
+        <button id="printBtn" class="tool-btn">打印报告</button>
+        <button id="themeToggle" class="icon-btn" title="切换深色 / 浅色模式">◐</button>
+      </div>
     </header>
 
     <div id="statusBar" class="status hidden"></div>
@@ -27,44 +32,111 @@
       <p class="drop-sub">也可以先在「合并年度报表」页合并，再点「查看年度图表」直达。全部在本机计算。</p>
     </section>
 
-    <!-- KPI 总览 -->
-    <section class="card hidden" id="kpiCard">
-      <div class="report-head">
-        <div class="report-title" id="reportTitle">年度工资总览</div>
-        <div class="report-sub" id="reportSub">—</div>
+    <!-- 隐私幕布 -->
+    <div id="curtain" class="curtain hidden">
+      <span>🔒 收入数据已隐藏</span>
+      <button id="unhideBtn" class="btn ghost">显示数据</button>
+    </div>
+
+    <div id="content">
+      <!-- 英雄区：全年实发大数字 -->
+      <section class="card banner hidden" id="heroCard">
+        <div class="hero">
+          <h2 class="hero-title" id="heroTitle">年度工资总览</h2>
+          <div class="hero-label">全年实发收入</div>
+          <div class="hero-big"><span class="yen">¥</span><span id="heroNet">0.00</span></div>
+          <dl class="hero-stats">
+            <div><dt>全年应发</dt><dd id="heroGross">—</dd></div>
+            <div><dt>月均实发</dt><dd id="heroAvg">—</dd></div>
+            <div><dt>月均实发<span id="heroAvgExclLabel">（不含年终奖）</span></dt><dd id="heroAvgExcl">—</dd></div>
+          </dl>
+          <p class="hero-sub" id="heroSub">—</p>
+        </div>
+      </section>
+
+      <!-- 月度趋势 + 实发构成 -->
+      <div class="grid-row charts-row">
+        <section class="card hidden" id="trendCard">
+          <div class="card-caption">
+            <div class="section-label">月度收入</div>
+            <div class="tabs" id="modeTabs" role="group" aria-label="图表指标">
+              <button data-mode="n" aria-pressed="true">实发</button>
+              <button data-mode="g" aria-pressed="false">应发</button>
+              <button data-mode="acc" aria-pressed="false">累计实发</button>
+            </div>
+          </div>
+          <div class="chart-opts">
+            <div class="legend" id="chartKey"></div>
+            <label class="switch"><input type="checkbox" id="withBonus" /><span class="knob"></span>计入年终奖</label>
+          </div>
+          <div id="monthChart" class="month-chart"></div>
+          <div id="chartTip" class="chart-tip" hidden></div>
+        </section>
+
+        <section class="card mix-panel hidden" id="mixCard">
+          <div class="section-label">实发构成</div>
+          <div class="ring-box" id="splitRing"></div>
+        </section>
       </div>
-      <div class="kpi-grid" id="kpiGrid"></div>
-    </section>
 
-    <!-- 月度趋势 -->
-    <section class="card hidden" id="trendCard">
-      <div class="section-label">月度趋势：应发 vs 实发</div>
-      <div id="lineChart"></div>
-      <ul class="insights" id="trendInsights"></ul>
-    </section>
+      <!-- 收入构成 + 代扣构成 -->
+      <div class="grid-row obs-row">
+        <section class="card hidden" id="incomeCard">
+          <div class="section-label">全年收入构成</div>
+          <div class="split">
+            <div id="incomeDonut"></div>
+            <div id="incomeBars" class="bar-list"></div>
+          </div>
+        </section>
 
-    <!-- 收入构成 -->
-    <section class="card hidden" id="incomeCard">
-      <div class="section-label">全年收入构成</div>
-      <div class="split">
-        <div id="incomeDonut"></div>
-        <div id="incomeBars"></div>
+        <section class="card hidden" id="deductCard">
+          <div class="card-caption">
+            <div class="section-label">代扣代缴</div>
+            <span class="deduct-total" id="deductTotal">—</span>
+          </div>
+          <div class="split">
+            <div id="deductDonut"></div>
+            <div id="deductBars" class="bar-list"></div>
+          </div>
+        </section>
       </div>
-    </section>
 
-    <!-- 代扣构成 -->
-    <section class="card hidden" id="deductCard">
-      <div class="section-label">全年代扣构成</div>
-      <div class="split">
-        <div id="deductDonut"></div>
-        <div id="deductBars"></div>
-      </div>
-    </section>
+      <!-- 值得关注的月份 -->
+      <section class="card hidden" id="storyCard">
+        <div class="section-label">值得关注的月份</div>
+        <div class="stories" id="stories"></div>
+      </section>
 
-    <footer class="foot">
-      <span>数据仅在本页内存中计算，不做任何上传</span>
-    </footer>
+      <!-- 薪酬明细 -->
+      <section class="card hidden" id="ledgerCard">
+        <div class="card-caption">
+          <div class="section-label">薪酬明细</div>
+          <span class="fine" id="ledgerCount">—</span>
+        </div>
+        <table class="ledger-table" id="ledgerTable">
+          <thead><tr><th>月份</th><th>类别</th><th>应发</th><th>代扣代缴</th><th>实发</th><th></th></tr></thead>
+          <tbody id="ledgerBody"></tbody>
+          <tfoot id="ledgerFoot"></tfoot>
+        </table>
+      </section>
+
+      <footer class="foot">
+        <span>数据仅在本页内存中计算，不做任何上传 · 金额单位为人民币元</span>
+      </footer>
+    </div>
   </div>
+
+  <dialog id="detailDialog" aria-labelledby="dlgTitle">
+    <div class="dlg-top">
+      <div>
+        <h2 id="dlgTitle">明细</h2>
+        <div class="fine" id="dlgSub">—</div>
+      </div>
+      <button id="dlgClose" class="icon-btn" aria-label="关闭">✕</button>
+    </div>
+    <div id="dlgBody"></div>
+  </dialog>
+
   <script src="lib/xlsx.full.min.js"></script>
   <script src="charts.js"></script>
 </body>
